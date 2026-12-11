@@ -1,0 +1,169 @@
+services:
+  postgres:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-taskforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskforge}
+      POSTGRES_DB: taskforge
+    ports:
+      - "${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d taskforge"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    restart: unless-stopped
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-taskforge}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-taskforge}
+    ports:
+      - "${RABBITMQ_PORT:-5673}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15673}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  service-registry:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.java-service
+      args: { SERVICE: service-registry }
+    ports: ["${EUREKA_PORT:-8762}:8761"]
+    healthcheck:
+      test: ["CMD", "java", "-version"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  api-gateway:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.java-service
+      args: { SERVICE: api-gateway }
+    ports: ["${GATEWAY_PORT:-8080}:8080"]
+    environment:
+      EUREKA_URL: http://service-registry:8761/eureka/
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-change-me-internal-development-token}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (32+ characters)}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5174}
+    depends_on:
+      service-registry: { condition: service_healthy }
+
+  job-service:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.java-service
+      args: { SERVICE: job-service }
+    environment:
+      EUREKA_URL: http://service-registry:8761/eureka/
+      JOB_DB_URL: jdbc:postgresql://postgres:5432/taskforge_jobs
+      POSTGRES_USER: ${POSTGRES_USER:-taskforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskforge}
+    depends_on:
+      postgres: { condition: service_healthy }
+      service-registry: { condition: service_healthy }
+
+  user-service:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.java-service
+      args: { SERVICE: user-service }
+    environment:
+      EUREKA_URL: http://service-registry:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (32+ characters)}
+      USER_DB_URL: jdbc:postgresql://postgres:5432/taskforge_users
+      POSTGRES_USER: ${POSTGRES_USER:-taskforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskforge}
+    depends_on:
+      postgres: { condition: service_healthy }
+      service-registry: { condition: service_healthy }
+
+  scheduler-service:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.java-service
+      args: { SERVICE: scheduler-service }
+    environment:
+      EUREKA_URL: http://service-registry:8761/eureka/
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-taskforge}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-taskforge}
+      JOB_SERVICE_URL: http://job-service:8081
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-change-me-internal-development-token}
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      job-service: { condition: service_started }
+
+  execution-service:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.java-service
+      args: { SERVICE: execution-service }
+    environment:
+      EUREKA_URL: http://service-registry:8761/eureka/
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-taskforge}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-taskforge}
+      EXECUTION_DB_URL: jdbc:postgresql://postgres:5432/taskforge_execution
+      POSTGRES_USER: ${POSTGRES_USER:-taskforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskforge}
+      JOB_SERVICE_URL: http://job-service:8081
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-change-me-internal-development-token}
+    deploy:
+      replicas: 2
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      job-service: { condition: service_started }
+
+  monitoring-service:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile.java-service
+      args: { SERVICE: monitoring-service }
+    environment:
+      EUREKA_URL: http://service-registry:8761/eureka/
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-taskforge}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-taskforge}
+      MONITORING_DB_URL: jdbc:postgresql://postgres:5432/taskforge_monitoring
+      POSTGRES_USER: ${POSTGRES_USER:-taskforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskforge}
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+
+  frontend:
+    restart: unless-stopped
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports: ["${FRONTEND_PORT:-5174}:5173"]
+    depends_on:
+      api-gateway: { condition: service_started }
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

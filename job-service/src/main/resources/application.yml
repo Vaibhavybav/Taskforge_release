@@ -1,0 +1,27 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: job-service
+  datasource:
+    url: ${JOB_DB_URL:jdbc:postgresql://localhost:5432/taskforge_jobs}
+    username: ${POSTGRES_USER:taskforge}
+    password: ${POSTGRES_PASSWORD:taskforge}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+jobs:
+  recovery-ms: ${JOB_RECOVERY_MS:60000}
+spring.flyway.enabled: true
+spring.flyway.baseline-on-migrate: true
+spring.flyway.baseline-version: 1

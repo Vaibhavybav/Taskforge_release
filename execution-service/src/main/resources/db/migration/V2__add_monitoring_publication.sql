@@ -1,0 +1,1 @@
+ALTER TABLE execution_records ADD COLUMN IF NOT EXISTS monitoring_published BOOLEAN NOT NULL DEFAULT FALSE;

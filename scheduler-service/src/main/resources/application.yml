@@ -1,0 +1,18 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: scheduler-service
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:taskforge}
+    password: ${RABBITMQ_PASSWORD:taskforge}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+eureka.client.service-url.defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+taskforge.rabbit.exchange: taskforge.jobs
+scheduler.poll-ms: ${SCHEDULER_POLL_MS:5000}
+management.endpoints.web.exposure.include: health,info

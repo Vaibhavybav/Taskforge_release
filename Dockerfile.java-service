@@ -1,0 +1,19 @@
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /workspace
+COPY pom.xml .
+COPY service-registry/pom.xml service-registry/pom.xml
+COPY api-gateway/pom.xml api-gateway/pom.xml
+COPY job-service/pom.xml job-service/pom.xml
+COPY user-service/pom.xml user-service/pom.xml
+COPY scheduler-service/pom.xml scheduler-service/pom.xml
+COPY execution-service/pom.xml execution-service/pom.xml
+COPY monitoring-service/pom.xml monitoring-service/pom.xml
+RUN mvn -B dependency:go-offline
+COPY . .
+ARG SERVICE
+RUN mvn -B -pl ${SERVICE} -am package -DskipTests
+FROM eclipse-temurin:21-jre
+ARG SERVICE
+WORKDIR /app
+COPY --from=build /workspace/${SERVICE}/target/${SERVICE}-0.1.0-SNAPSHOT.jar app.jar
+ENTRYPOINT ["java", "-jar", "app.jar"]

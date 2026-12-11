@@ -1,0 +1,4 @@
+ALTER TABLE job_outbox ADD COLUMN IF NOT EXISTS available_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE job_outbox ADD COLUMN IF NOT EXISTS publish_attempts INTEGER NOT NULL DEFAULT 0;
+UPDATE job_outbox SET available_at = COALESCE(created_at, CURRENT_TIMESTAMP) WHERE available_at IS NULL;
+ALTER TABLE job_outbox ALTER COLUMN available_at SET NOT NULL;
